@@ -10,7 +10,7 @@ module Main_Game_FSM (
     // 來自 Module 8 (已去彈跳之單週期正脈衝與開關)
     input  wire       key_fold_pulse,    // KEY[0]：棄牌 / 換人過渡確認
     input  wire       key_confirm_pulse, // KEY[1]：確認下注 / 開始新局
-    input  wire [5:0] bet_amt,           // SW[5:0]：加注金額 (0=Check/Call, >0=Raise)
+    input  wire [9:0] bet_amt,           // SW[9:0]：加注金額 (0=Check/Call, >0=Raise)
 
     // 來自各子模組之狀態回授
     input  wire       deal_done,         // From M4：發滿 9 張不重複牌完成
@@ -199,11 +199,11 @@ module Main_Game_FSM (
                         end else if (key_confirm_pulse) begin
                             // SW=0 為過牌/跟注，SW>0 為加注
                             action_valid <= 1'b1;
-                            action_type  <= (bet_amt == 6'd0) ? `ACT_CALL : `ACT_RAISE;
+                            action_type  <= (bet_amt == 10'd0) ? `ACT_CALL : `ACT_RAISE;
                             bet_wait_ack <= 1'b1; // 下個週期檢查 M5 回傳的 bet_equal/all_in
 
                             // 更新雙方表態旗標 (有人加注時，將對方表態紀錄清零)
-                            if (bet_amt == 6'd0) begin
+                            if (bet_amt == 10'd0) begin
                                 if (current_player == 1'b0) acted_p1 <= 1'b1;
                                 else                        acted_p2 <= 1'b1;
                             end else begin
