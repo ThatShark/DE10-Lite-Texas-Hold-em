@@ -82,7 +82,7 @@
 | `input` | `rst_n` | 1 | Top | Active-low 系統重置 |
 | `input` | `key_fold_pulse` | 1 | M8 | `KEY[0]` 去彈跳單週期脈衝（棄牌 / 換人確認） |
 | `input` | `key_confirm_pulse` | 1 | M8 | `KEY[1]` 去彈跳單週期脈衝（確認下注） |
-| `input` | `bet_amt` | `[5:0]` | M8 | `SW[5:0]` 加注額（`0`=Check/Call, `>0`=Raise） |
+| `input` | `bet_amt` | `[9:0]` | M8 | `SW[9:0]` 加注額（`0`=Check/Call, `>0`=Raise） |
 | `input` | `deal_done` | 1 | M4 | 發牌完成通知 |
 | `input` | `cmp_done` | 1 | M3 | 雙方比牌完成通知 |
 | `input` | `bet_equal` | 1 | M5 | 雙方本輪下注額一致 |
@@ -152,7 +152,7 @@
 | `input` | `current_player` | 1 | M1 | `0`=P1, `1`=P2 |
 | `input` | `action_valid` | 1 | M1 | 行動有效脈衝 |
 | `input` | `action_type` | `[1:0]` | M1 | `ACT_FOLD` / `ACT_CALL` / `ACT_RAISE` |
-| `input` | `bet_amt` | `[5:0]` | M8 | 加注金額 |
+| `input` | `bet_amt` | `[9:0]` | M8 | 加注金額 |
 | `input` | `blind_deduct` | 1 | M6 | 開局扣除大小盲注脈衝 |
 | `input` | `dealer_flag` | 1 | M6 | 決定誰扣小盲／大盲 |
 | `input` | `winner` | `[1:0]` | M3 | 勝負結果（平手執行 `>>1` 分池） |
@@ -219,7 +219,7 @@
 | `input` | `h_cnt`, `v_cnt` | 各 `[9:0]` | M7 | VGA 當前掃描座標 |
 | `output` | `key_fold_pulse` | 1 | M1 | `KEY[0]` 去彈跳後單週期正脈衝 |
 | `output` | `key_confirm_pulse` | 1 | M1 | `KEY[1]` 去彈跳後單週期正脈衝 |
-| `output` | `bet_amt` | `[5:0]` | M1, M5 | `SW[5:0]` 加注籌碼金額 |
+| `output` | `bet_amt` | `[9:0]` | M1, M5 | `SW[9:0]` 加注籌碼金額 |
 | `output` | `peek_sw` | 1 | M6 | `SW[8]` 透視模式開關 |
 | `output` | `hex0` ～ `hex5` | 各 `[6:0]` | Pin | 七段顯示器（Active-low，左 P1 / 中 Pot / 右 P2） |
 | `output` | `ledr` | `[9:0]` | Pin | 行動權（`LEDR[9]`, `LEDR[0]`）與回合階段燈號 |
