@@ -15,3 +15,16 @@ vlog -sv Betting_Pot_Ctrl.v Betting_Pot_Ctrl_tb.v
 vsim work.Betting_Pot_Ctrl_tb
 run -all
 ```
+
+## M1 與 M5 整合驗證
+
+`M1_M5_Integration_tb` 使用現有 M1 和 M5，並模擬發牌完成、盲注、按鍵、超時與比牌結果。在 ModelSim 確認兩條棄牌路徑都先送 `ACT_FOLD`，下一拍送 `pot_settle_en`，再下一拍發放底池。起手籌碼全部加注、對手跟注的路徑可正常攤牌與結算。
+
+現有 M1 有兩個可重現的時序問題：跟平後回到翻牌前，以及短籌碼跟注至零後進入換手。兩者都是 M1 在 M5 消化 `action_valid` 的同一拍讀取舊回授。修正時需等 M5 更新後再決定轉態，並區分需要對手回應的 All-in 加注與已結束下注的 All-in 跟注。`Main_Game_FSM.v` 未修改。
+
+```tcl
+vlib work
+vlog -sv Main_Game_FSM.v Betting_Pot_Ctrl.v M1_M5_Integration_tb.v
+vsim work.M1_M5_Integration_tb
+run -all
+```
