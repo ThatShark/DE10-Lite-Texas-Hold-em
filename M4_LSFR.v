@@ -46,4 +46,36 @@ module Deck_Shuffle_Deal (
     wire [5:0] card_id = valid_rank ?
                          (suit * 6'd13 + {2'b00, rank} - 6'd2)
                          : 6'd0;
+
+always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+        used_mask   <= 52'd0;
+        card_count  <= 4'd0;
+        dealing     <= 1'b0;
+        cards_9_out <= 54'd0;
+        deal_done   <= 1'b0;
+    end
+    else begin
+        deal_done <= 1'b0;
+
+        if (!dealing) begin
+            if (deal_start) begin
+                used_mask   <= 52'd0;
+                card_count  <= 4'd0;
+                cards_9_out <= 54'd0;
+                dealing     <= 1'b1;
+            end
+        end
+        else if (valid_rank && !used_mask[card_id]) begin
+            cards_9_out[card_count * 6 +: 6] <= card;
+            used_mask[card_id] <= 1'b1;
+            card_count <= card_count + 4'd1;
+
+            if (card_count == 4'd8) begin
+                dealing   <= 1'b0;
+                deal_done <= 1'b1;
+            end
+        end
+    end
+end
 endmodule
