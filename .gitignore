@@ -1,0 +1,17 @@
+# Quartus build databases, reports and programming files
+db/
+incremental_db/
+output_files/
+*.qws
+*.qpf.bak
+*.qsf.bak
+*.sof
+*.pof
+
+# ModelSim and Icarus working files and captured VGA frames
+work/
+transcript
+vsim.wlf
+*.vcd
+*.vvp
+m8_*.ppm
