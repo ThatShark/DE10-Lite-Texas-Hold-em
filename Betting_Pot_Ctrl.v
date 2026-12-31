@@ -35,8 +35,11 @@ module Betting_Pot_Ctrl #(
     wire [9:0] other_committed = current_player ? p1_committed : p2_committed;
     wire [9:0] to_call = (acting_committed < other_committed)
                        ? other_committed - acting_committed : 10'd0;
+    // An opponent with no chips cannot respond to a further raise.
+    wire [9:0] other_chips = current_player ? p1_chips : p2_chips;
+    wire can_raise = (action_type == `ACT_RAISE) && (other_chips != 10'd0);
     wire [10:0] requested = {1'b0, to_call}
-                          + ((action_type == `ACT_RAISE) ? {1'b0, bet_amt} : 11'd0);
+                          + (can_raise ? {1'b0, bet_amt} : 11'd0);
     wire [9:0] payment = (requested > {1'b0, acting_chips})
                         ? acting_chips : requested[9:0];
 
@@ -44,6 +47,13 @@ module Betting_Pot_Ctrl #(
     wire [9:0] p2_blind = dealer_flag ? SMALL_BLIND : BIG_BLIND;
     wire [9:0] p1_blind_paid = (p1_chips < p1_blind) ? p1_chips : p1_blind;
     wire [9:0] p2_blind_paid = (p2_chips < p2_blind) ? p2_chips : p2_blind;
+
+    // Return the uncallable part of a blind immediately. If the shorter
+    // stack posted MORE, the other player still has a call/fold decision.
+    wire [9:0] post1 = (p2_blind_paid == p2_chips && p2_blind_paid < p1_blind_paid)
+                     ? p2_blind_paid : p1_blind_paid;
+    wire [9:0] post2 = (p1_blind_paid == p1_chips && p1_blind_paid < p2_blind_paid)
+                     ? p1_blind_paid : p2_blind_paid;
 
     wire [1:0] settle_winner = (fold_winner == `WIN_NONE) ? winner : fold_winner;
     wire [9:0] matched = (p1_committed < p2_committed) ? p1_committed : p2_committed;
@@ -59,8 +69,21 @@ module Betting_Pot_Ctrl #(
     wire [9:0] p2_settled = p2_chips + p2_refund + p2_prize;
 
     assign pot_val = p1_committed + p2_committed;
-    assign bet_equal = (p1_committed == p2_committed);
-    assign all_in = (pot_val != 10'd0) && ((p1_chips == 10'd0) || (p2_chips == 10'd0));
+    // M1 samples feedback at the same edge at which M5 records payment.
+    // Preview ordinary calls and calls that exhaust the player's stack.
+    // Once a player is already all-in, M1 uses all_in, not bet_equal.
+    wire stack_empty = (pot_val != 10'd0) && (p1_chips == 0 || p2_chips == 0);
+    wire post_blinds = blind_deduct && (new_hand_pulse || !blinds_posted);
+    wire pay_action = rst_n && !game_over && !pot_settle_en && !new_hand_pulse &&
+                      !post_blinds && action_valid && (fold_winner == `WIN_NONE) &&
+                      (action_type == `ACT_CALL || action_type == `ACT_RAISE);
+    wire preview_call = pay_action && !stack_empty && (acting_committed <= other_committed)
+                        && (payment <= to_call);
+
+    assign bet_equal = preview_call ? (payment == to_call) : (p1_committed == p2_committed);
+    // A shove above the call is only reported AFTER the payment edge,
+    // so that M1 hands control to the opponent before considering showdown.
+    assign all_in = stack_empty || (preview_call && payment == acting_chips);
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -87,11 +110,11 @@ module Betting_Pot_Ctrl #(
                 blinds_posted <= 1'b0;
             end
 
-            if (blind_deduct && (new_hand_pulse || !blinds_posted)) begin
-                p1_chips <= p1_chips - p1_blind_paid;
-                p2_chips <= p2_chips - p2_blind_paid;
-                p1_committed <= p1_blind_paid;
-                p2_committed <= p2_blind_paid;
+            if (post_blinds) begin
+                p1_chips <= p1_chips - post1;
+                p2_chips <= p2_chips - post2;
+                p1_committed <= post1;
+                p2_committed <= post2;
                 blinds_posted <= 1'b1;
             end else if (!new_hand_pulse && action_valid && (fold_winner == `WIN_NONE)) begin
                 case (action_type)
