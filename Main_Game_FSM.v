@@ -68,8 +68,13 @@ module Main_Game_FSM (
             end
 
             `S_DEAL: begin
-                if (deal_done)
-                    next_state = `S_TURN_SWITCH; // 發完牌先蓋牌過渡，避免偷看
+                if (deal_done) begin
+                    // 若盲注已迫使短籌碼 All-in 且雙方投入相等，無須下注直接攤牌
+                    if (all_in && bet_equal)
+                        next_state = `S_SHOWDOWN;
+                    else
+                        next_state = `S_TURN_SWITCH; // 發完牌先蓋牌過渡，避免偷看
+                end
             end
 
             `S_TURN_SWITCH: begin
@@ -170,12 +175,18 @@ module Main_Game_FSM (
 
                 `S_DEAL: begin
                     if (deal_done) begin
-                        // 翻牌前 (Pre-flop) 由莊家 (小盲) 先行動
-                        current_player <= dealer_flag;
-                        return_stage   <= `S_PREFLOP;
                         acted_p1       <= 1'b0;
                         acted_p2       <= 1'b0;
                         bet_wait_ack   <= 1'b0;
+                        if (all_in && bet_equal) begin
+                            // 盲注已結清且任一方 All-in -> 直接初始化比牌管線
+                            eval_cnt        <= 3'd0;
+                            eval_player_sel <= 1'b0;
+                        end else begin
+                            // 翻牌前 (Pre-flop) 由莊家 (小盲) 先行動
+                            current_player <= dealer_flag;
+                            return_stage   <= `S_PREFLOP;
+                        end
                     end
                 end
 
