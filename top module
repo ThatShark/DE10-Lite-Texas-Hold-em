@@ -1,0 +1,145 @@
+module poker (
+    input  wire       MAX10_CLK1_50,
+    input  wire [1:0] KEY,
+    input  wire [9:0] SW,
+    output wire [6:0] HEX0, HEX1, HEX2, HEX3, HEX4, HEX5,
+    output wire [9:0] LEDR,
+    output wire [3:0] VGA_R, VGA_G, VGA_B,
+    output wire       VGA_HS, VGA_VS
+);
+    wire clk = MAX10_CLK1_50;
+
+    // Four clock power-on reset. Keep both keys available for M8.
+    reg [3:0] por = 4'd0;
+    always @(posedge clk) por <= {por[2:0], 1'b1};
+    wire rst_n = por[3];
+
+    reg pixel_enable;
+    always @(posedge clk or negedge rst_n)
+        if (!rst_n) pixel_enable <= 1'b0;
+        else        pixel_enable <= ~pixel_enable;
+
+    wire        key_fold_pulse, key_confirm_pulse, peek_sw, ui_en;
+    wire [9:0]  bet_amt, h_cnt, v_cnt;
+    wire [11:0] ui_rgb;
+    wire [3:0] state;
+    wire player, new_hand, deal_start, deal_done, cmp_start, cmp_done;
+    wire eval_player_sel, pot_settle_en, turn_start, action_valid;
+    wire bet_equal, all_in, game_over, dealer_flag, blind_deduct, timeout_fold;
+    wire p1_show, p2_show;
+    wire [1:0] action_type, winner;
+    wire [9:0] p1_chips, p2_chips, pot_val;
+    wire [4:0] timer_sec;
+    wire [53:0] cards_9;
+    wire [41:0] sorted_cards;
+    wire [2:0] pair_type;
+    wire [3:0] main_rank;
+    wire [19:0] kickers;
+
+    // A related 12.5 MHz clock gives the unmodified M2/M3 datapath 80 ns.
+    // Free-run during POR so game registers see a reset edge before release.
+    reg [1:0] phase = 2'd0;
+    always @(posedge clk) phase <= phase + 2'd1;
+    wire game_clk = phase[1];
+
+    // Collect single-cycle M8 events. Publish on the falling game edge
+    // (phase 3 -> 0), stable for 40 ns before the next rising edge.
+    // A pulse coincident with publication is queued for the following turn.
+    reg fold_pending, confirm_pending, fold_req, confirm_req;
+    reg [9:0] pending_amt, confirmed_amt;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            fold_pending <= 0;
+            confirm_pending <= 0;
+            fold_req <= 0;
+            confirm_req <= 0;
+            pending_amt <= 0;
+            confirmed_amt <= 0;
+        end else begin
+            if (phase == 2'd3) begin
+                fold_req <= fold_pending;
+                confirm_req <= confirm_pending;
+                confirmed_amt <= pending_amt;
+                fold_pending <= 0;
+                confirm_pending <= 0;
+            end
+            if (key_fold_pulse) fold_pending <= 1;
+            if (key_confirm_pulse) begin
+                confirm_pending <= 1;
+                pending_amt <= bet_amt;
+            end
+        end
+    end
+
+    Main_Game_FSM m1 (
+        .clk(game_clk), .rst_n(rst_n), .key_fold_pulse(fold_req),
+        .key_confirm_pulse(confirm_req), .bet_amt(confirmed_amt),
+        .deal_done(deal_done), .cmp_done(cmp_done), .bet_equal(bet_equal),
+        .all_in(all_in), .game_over(game_over), .timeout_fold(timeout_fold),
+        .dealer_flag(dealer_flag), .current_state(state), .current_player(player),
+        .new_hand_pulse(new_hand), .deal_start(deal_start), .cmp_start(cmp_start),
+        .eval_player_sel(eval_player_sel), .pot_settle_en(pot_settle_en),
+        .turn_start(turn_start), .action_valid(action_valid), .action_type(action_type)
+    );
+
+    Deck_Shuffle_Deal m4 (
+        .clk(game_clk), .rst_n(rst_n), .deal_start(deal_start),
+        .cards_9_out(cards_9), .deal_done(deal_done)
+    );
+
+    // Match M7 slots 0-1 (P1), 2-3 (P2), 4-8 (community).
+    wire [11:0] hole = eval_player_sel ? cards_9[23:12] : cards_9[11:0];
+    wire [41:0] eval_cards_7 = {cards_9[53:24], hole};
+    Card_Sorter_Pairs m2 (
+        .clk(game_clk), .rst_n(rst_n), .cards_7_in(eval_cards_7),
+        .sorted_cards_7(sorted_cards), .pair_type(pair_type),
+        .main_rank(main_rank), .kickers(kickers)
+    );
+
+    Flush_Straight_Cmp m3 (
+        .clk(game_clk), .rst_n(rst_n), .cmp_start(cmp_start),
+        .eval_player_sel(eval_player_sel), .sorted_cards_7(sorted_cards),
+        .pair_type(pair_type), .main_rank(main_rank), .kickers(kickers),
+        .winner(winner), .cmp_done(cmp_done)
+    );
+
+    Betting_Pot_Ctrl m5 (
+        .clk(game_clk), .rst_n(rst_n), .new_hand_pulse(new_hand),
+        .current_player(player), .action_valid(action_valid), .action_type(action_type),
+        .bet_amt(confirmed_amt), .blind_deduct(blind_deduct), .dealer_flag(dealer_flag),
+        .winner(winner), .pot_settle_en(pot_settle_en),
+        .p1_chips(p1_chips), .p2_chips(p2_chips), .pot_val(pot_val),
+        .bet_equal(bet_equal), .all_in(all_in), .game_over(game_over)
+    );
+
+    Blind_Timer_Ctrl #(.CLK_HZ(12_500_000)) m6 (
+        .clk(game_clk), .rst_n(rst_n), .new_hand_pulse(new_hand), .turn_start(turn_start),
+        .current_state(state), .current_player(player), .peek_sw(peek_sw),
+        .dealer_flag(dealer_flag), .blind_deduct(blind_deduct), .timer_sec(timer_sec),
+        .timeout_fold(timeout_fold), .p1_show(p1_show), .p2_show(p2_show)
+    );
+
+    UI_Board_IO_Ctrl m8 (
+        .clk(clk), .pixel_enable(pixel_enable), .rst_n(rst_n),
+        .key_raw(KEY), .sw_raw(SW),
+        .p1_chips(p1_chips), .p2_chips(p2_chips), .pot_val(pot_val),
+        .timer_sec(timer_sec), .current_state(state),
+        .current_player(player), .winner(winner),
+        .h_cnt(h_cnt), .v_cnt(v_cnt),
+        .key_fold_pulse(key_fold_pulse), .key_confirm_pulse(key_confirm_pulse),
+        .bet_amt(bet_amt), .peek_sw(peek_sw),
+        .hex0(HEX0), .hex1(HEX1), .hex2(HEX2), .hex3(HEX3), .hex4(HEX4), .hex5(HEX5),
+        .ledr(LEDR), .ui_rgb(ui_rgb), .ui_en(ui_en)
+    );
+
+    VGA_Card_Renderer m7 (
+        .clk(clk), .pixel_enable(pixel_enable), .rst_n(rst_n),
+        .cards_9_in(cards_9),
+        .current_state(state),
+        .p1_show(p1_show),
+        .p2_show(p2_show),
+        .ui_rgb(ui_rgb), .ui_en(ui_en),
+        .vga_r(VGA_R), .vga_g(VGA_G), .vga_b(VGA_B),
+        .vga_hs(VGA_HS), .vga_vs(VGA_VS), .h_cnt(h_cnt), .v_cnt(v_cnt)
+    );
+endmodule
